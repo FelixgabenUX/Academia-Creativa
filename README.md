@@ -23,12 +23,15 @@ Abre http://localhost:3000.
 
 En Vercel, añade las mismas dos variables en *Settings > Environment Variables*.
 
-### Login por email (magic link)
+### Cuentas (email y contraseña)
 
-En Supabase > Authentication > URL Configuration:
+Registro con formulario (`/registro`), acceso con email y contraseña (`/login`) y restablecer contraseña (`/recuperar` → enlace por email → `/nueva-contrasena`).
 
-- **Site URL:** la URL de producción (p. ej. `https://academia-creativa.vercel.app`).
-- **Redirect URLs:** añade `http://localhost:3000/**` y `https://*.vercel.app/**`.
+En Supabase > Authentication:
+
+- **URL Configuration > Site URL:** la URL de producción (p. ej. `https://academia-creativa.vercel.app`).
+- **URL Configuration > Redirect URLs:** añade `http://localhost:3000/**` y `https://*.vercel.app/**` (los enlaces de confirmación y de restablecer contraseña vuelven a `/auth/callback`).
+- **Sign In / Providers > Email:** "Confirm email" activado si quieres que el alumno confirme su email antes de entrar.
 
 ## Rutas
 
@@ -37,7 +40,9 @@ En Supabase > Authentication > URL Configuration:
 | `/` | Catálogo de cursos publicados |
 | `/cursos/[slug]` | Ficha del curso, temario e inscripción |
 | `/cursos/[slug]/lecciones/[lessonId]` | Lección (vídeo + contenido) y marcar como completada |
-| `/login` | Acceso con enlace mágico por email |
+| `/registro` | Formulario de registro de alumnos |
+| `/login` | Acceso con email y contraseña |
+| `/recuperar`, `/nueva-contrasena` | Restablecer contraseña |
 | `/mi-aprendizaje` | Cursos del alumno y su progreso (requiere sesión) |
 
 ## Modelo de datos
@@ -46,7 +51,7 @@ Basado en el doc de Notion *Organización de BBDD para Academia Creativa*.
 
 | Tabla | Columnas principales | Origen en Notion |
 | --- | --- | --- |
-| `profiles` | `id` (= usuario de Auth), `full_name`, `avatar_url`, `role` (student/teacher/admin) | nuevo |
+| `profiles` | `id` (= usuario de Auth), `full_name`, `avatar_url`, `role` | nuevo |
 | `courses` | `teacher_id`, `slug`, `title`, `type`, `description`, `image_url`, `price`, `offer_price`, `duration_minutes`, `video_duration_minutes`, `is_published` | Course |
 | `modules` | `course_id`, `title`, `position` | Module |
 | `lessons` | `module_id`, `title`, `content`, `video_url`, `position`, `duration_minutes`, `is_free_preview` | nuevo |
@@ -56,16 +61,27 @@ Basado en el doc de Notion *Organización de BBDD para Academia Creativa*.
 - `course_overview` (vista): cursos con `module_count` (`course_#modules`) y `lesson_count` calculados.
 - `get_course_outline(course_id)` (RPC): temario público (solo títulos) de un curso.
 
-### Seguridad (RLS)
+### Roles y seguridad (RLS)
 
-- Catálogo, módulos y perfiles: lectura pública de cursos publicados.
-- Lecciones: contenido visible solo para alumnos inscritos, lecciones de vista previa o el profesor del curso.
-- Inscripciones y progreso: cada alumno solo ve y modifica los suyos.
-- Los alumnos solo pueden inscribirse solos en cursos **gratuitos**; los de pago quedan para la fase de pagos (Stripe).
-- Solo usuarios con `role = 'teacher'` crean cursos. El rol no se puede cambiar desde la app; se asigna en Supabase:
+Roles de la propuesta comercial (`profiles.role`):
+
+| Rol | Valor | Puede |
+| --- | --- | --- |
+| Alumno | `student` | Ver sus cursos y lecciones, marcar progreso, inscribirse en cursos gratuitos |
+| Gestor de contenidos | `content_manager` | Crear, editar y publicar cursos, módulos y lecciones (sin tocar precios) |
+| Gestor de alumnos | `student_manager` | Ver alumnos, sus inscripciones y progreso; dar y quitar accesos |
+| Super gestor (Dirección) | `super_manager` | Todo lo anterior, editar precios y asignar roles |
+
+- Visitantes: ven cursos publicados, su temario y las lecciones de vista previa.
+- Solo el super gestor fija o cambia `price` y `offer_price`, y solo él cambia el rol de un usuario (lo garantizan triggers en la base de datos).
+- `teacher_id` en `courses` es informativo (quién imparte el curso) y no da permisos.
+- Los cursos de pago se asignarán tras el pago en Stripe (fase de pagos).
+
+Para nombrar al primer super gestor, en el SQL Editor de Supabase:
 
 ```sql
-update public.profiles set role = 'teacher' where id = '<uuid del usuario>';
+update public.profiles set role = 'super_manager'
+where id = (select id from auth.users where email = 'tu@email.com');
 ```
 
 Las migraciones están en `supabase/migrations/` y ya están aplicadas en el proyecto `Academia_Creativa`.

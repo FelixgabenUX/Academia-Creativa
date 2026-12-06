@@ -2,7 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
-export default async function MyLearningPage() {
+export default async function MyLearningPage({ searchParams }: PageProps<"/mi-aprendizaje">) {
+  const { password } = await searchParams;
   const userId = await getUserId();
   if (!userId) redirect("/login?next=/mi-aprendizaje");
 
@@ -22,6 +23,9 @@ export default async function MyLearningPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-semibold tracking-tight">Mi aprendizaje</h1>
+      {password === "updated" && (
+        <p className="rounded-lg bg-green-50 p-4 text-green-800">Tu contraseña se ha actualizado.</p>
+      )}
       {!enrollments?.length && (
         <p className="text-foreground/70">
           Aún no estás inscrito en ningún curso. <Link href="/" className="underline">Explora el catálogo</Link>.

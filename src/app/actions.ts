@@ -10,20 +10,77 @@ function safeNext(next: FormDataEntryValue | null) {
   return value.startsWith("/") && !value.startsWith("//") ? value : "/";
 }
 
-export async function signInWithEmail(formData: FormData) {
+async function getOrigin() {
+  return (await headers()).get("origin") ?? "http://localhost:3000";
+}
+
+function backTo(path: string, params: Record<string, string>) {
+  return `${path}?${new URLSearchParams(params).toString()}`;
+}
+
+export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
   const next = safeNext(formData.get("next"));
-  if (!email) redirect(`/login?error=${encodeURIComponent("Escribe tu email")}`);
 
-  const origin = (await headers()).get("origin") ?? "http://localhost:3000";
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
-  });
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) {
+    redirect(backTo("/login", { error: "Email o contraseña incorrectos", next }));
+  }
+  redirect(next === "/" ? "/mi-aprendizaje" : next);
+}
 
-  if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  redirect("/login?sent=1");
+export async function signUp(formData: FormData) {
+  const fullName = String(formData.get("full_name") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const next = safeNext(formData.get("next"));
+
+  if (password.length < 8) {
+    redirect(backTo("/registro", { error: "La contraseña debe tener al menos 8 caracteres", next }));
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName },
+      emailRedirectTo: `${await getOrigin()}/auth/callback?next=${encodeURIComponent(next)}`,
+    },
+  });
+  if (error) redirect(backTo("/registro", { error: error.message, next }));
+
+  // Si la confirmación de email está activada no hay sesión todavía.
+  if (!data.session) redirect("/registro?sent=1");
+  redirect(next === "/" ? "/mi-aprendizaje" : next);
+}
+
+export async function requestPasswordReset(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim();
+  const supabase = await createClient();
+  await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${await getOrigin()}/auth/callback?next=/nueva-contrasena`,
+  });
+  // Misma respuesta exista o no la cuenta, para no revelar qué emails están registrados.
+  redirect("/recuperar?sent=1");
+}
+
+export async function updatePassword(formData: FormData) {
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  if (password.length < 8) {
+    redirect(backTo("/nueva-contrasena", { error: "La contraseña debe tener al menos 8 caracteres" }));
+  }
+  if (password !== confirm) {
+    redirect(backTo("/nueva-contrasena", { error: "Las contraseñas no coinciden" }));
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) redirect(backTo("/nueva-contrasena", { error: error.message }));
+  redirect("/mi-aprendizaje?password=updated");
 }
 
 export async function signOut() {
